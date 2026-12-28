@@ -8,6 +8,7 @@ import { unlock as unlockSound, play, eventSound, soundOn, setSound } from './sf
 import { botStats, buildIssue, partsWeight, power, enemyBuild, enemyTactic } from './bot.js';
 import { createBattle, step } from './sim.js';
 import { DUEL_BUDGET, encodeTeam, decodeTeam, layoutFor, cleanName } from './duel.js';
+import { installBack } from './back.js';
 import { drawBot, partIcon, botThumb, createView, drawBattle, absorbEvents, tickView, screenToWorld } from './render.js';
 
 const SAVE_KEY = 'boltyard.v1';
@@ -352,7 +353,7 @@ function renderArenas() {
       <button class="btn acc" data-act="brief" data-i="${i}" ${open ? '' : 'disabled'}>${won ? 'Again' : 'Fight'}</button>
     </div>`;
   });
-  html += `<div class="foot"><button class="btn" data-act="reset" id="resetBtn">Reset progress</button></div>`;
+  html += `<div class="foot"><button class="btn" data-act="reset" id="resetBtn">Reset progress</button><a class="plink" href="privacy.html">Privacy</a></div>`;
   $('#view').innerHTML = html;
 }
 
@@ -733,8 +734,30 @@ readHash();
 window.addEventListener('hashchange', () => { if (readHash()) { closeSheet(); render(); } });
 render();
 $('#soundBtn').classList.toggle('off', !soundOn());
+
+// Android back button (installed app only): step back through the game instead of quitting it.
+const isOpen = (sel) => !$(sel).classList.contains('hidden');
+installBack(() => {
+  if (isOpen('#battle')) {
+    if (isOpen('#result')) { leaveBattle(); return true; }
+    if (!paused) { paused = true; $('#pauseBtn').textContent = '>'; toast('Paused. Back again leaves the fight (no pay)'); return true; }
+    leaveBattle(); toast('Left the arena: no pay'); return true;
+  }
+  if (isOpen('#sheet')) {
+    if (!C.intro) { C.intro = true; try { localStorage.setItem(SAVE_KEY, JSON.stringify(C)); } catch (er) { /* */ } }
+    closeSheet(); return true;
+  }
+  if (tab === 'garage' && S === DU) { tab = 'duel'; render(); window.scrollTo(0, 0); return true; }
+  if (tab !== 'garage') { S = C; tab = 'garage'; render(); window.scrollTo(0, 0); return true; }
+  return false;
+}, () => toast('Press back again to exit'));
 if (!C.intro) showIntro();
 if (oldSave) toast('New 20-arena campaign: progress reset');
 
 // Small hook so automated tests can read the game state. Not used by the game itself.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  // offline play: see sw.js
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { /* no offline mode */ }));
+}
+
 window.__boltyard = { get state() { return S; }, get campaign() { return C; }, get duel() { return DU; }, get battle() { return B; }, get view() { return view; } };

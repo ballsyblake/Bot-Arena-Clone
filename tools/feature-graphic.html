@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<!-- Draws the 1024x500 Google Play feature graphic with the game's own bot art.
+     Open through the local server (http://localhost:8123/tools/feature-graphic.html);
+     tools/store-art.js screenshots it into store/feature-graphic.png. -->
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="../css/style.css">
+<style>
+  html, body { margin: 0; width: 1024px; height: 500px; overflow: hidden; background: #14161a; }
+  canvas { position: absolute; inset: 0; }
+  .t { position: absolute; left: 64px; top: 150px; }
+  .t .logo { font-size: 96px; letter-spacing: 8px; line-height: 1; }
+  .t p { margin: 18px 0 0; font-size: 30px; color: #c3c9d1; letter-spacing: 1px; font-weight: 500; }
+</style></head>
+<body>
+<canvas id="c" width="1024" height="500"></canvas>
+<div class="t"><div class="logo">BOLT<span>YARD</span></div><p>Build bots. Win the arena.</p></div>
+<script type="module">
+import { drawBot } from '../js/render.js';
+import { TEAM_COLORS, ENEMY_COLOR } from '../js/data.js';
+const c = document.getElementById('c'), ctx = c.getContext('2d');
+// floor: dark panel with grid and hazard stripes on the right half
+const g = ctx.createLinearGradient(0, 0, 1024, 0);
+g.addColorStop(0, '#14161a'); g.addColorStop(0.45, '#1a1d22'); g.addColorStop(1, '#22262d');
+ctx.fillStyle = g; ctx.fillRect(0, 0, 1024, 500);
+ctx.strokeStyle = 'rgba(255,255,255,.04)'; ctx.lineWidth = 1;
+for (let x = 0; x <= 1024; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 500); ctx.stroke(); }
+for (let y = 0; y <= 500; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(1024, y); ctx.stroke(); }
+ctx.save(); ctx.beginPath(); ctx.rect(0, 0, 1024, 14); ctx.rect(0, 486, 1024, 14); ctx.clip();
+for (let x = -40; x < 1064; x += 28) { ctx.fillStyle = '#f2a33a'; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 14, 0); ctx.lineTo(x - 0, 500); ctx.lineTo(x - 14, 500); ctx.fill(); }
+ctx.restore();
+ctx.fillStyle = '#14161a'; ctx.fillRect(0, 6, 1024, 2); ctx.fillRect(0, 492, 1024, 2);
+const bot = (look, x, y, s, a, ta) => { ctx.save(); ctx.translate(x, y); ctx.scale(s, s); drawBot(ctx, look, 0, 0, a, ta, 1.3, { moving: 0.6 }); ctx.restore(); };
+// a laser between the hero bot and its target
+ctx.strokeStyle = 'rgba(58,196,242,.85)'; ctx.lineWidth = 5; ctx.shadowColor = '#3ac4f2'; ctx.shadowBlur = 18;
+ctx.beginPath(); ctx.moveTo(735, 205); ctx.lineTo(905, 120); ctx.stroke(); ctx.shadowBlur = 0;
+bot({ frame: 'warden', drive: 'treads', weapons: ['grinder', 'scatter'], plate: 'steel', module: 'patch', color: TEAM_COLORS[0] }, 690, 330, 3.1, -0.5, -0.8);
+bot({ frame: 'brick', drive: 'hover', weapons: ['arc'], plate: 'tin', module: 'overclock', color: TEAM_COLORS[1] }, 720, 215, 2.2, -0.6, -0.46);
+bot({ frame: 'skiff', drive: 'strider', weapons: ['rail'], module: 'booster', color: TEAM_COLORS[2] }, 560, 420, 1.8, -0.2, -0.3);
+bot({ frame: 'titan', drive: 'treads', weapons: ['lobber', 'swarm'], plate: 'bastion', color: ENEMY_COLOR }, 915, 115, 2.4, 2.6, 2.7);
+bot({ frame: 'brick', drive: 'rollers', weapons: ['rivet'], plate: 'steel', color: ENEMY_COLOR }, 960, 350, 1.9, 3.0, 3.3);
+document.body.dataset.ready = '1';
+</script>
+</body></html>
