@@ -1,3 +1,6 @@
+/* Chakra Petch (SIL Open Font License, see fonts/OFL.txt), stored locally so the game works offline */
+@font-face { font-family: "Chakra Petch"; font-weight: 500; font-style: normal; font-display: swap; src: url(../fonts/chakra-petch-500.woff2) format("woff2"); }
+@font-face { font-family: "Chakra Petch"; font-weight: 700; font-style: normal; font-display: swap; src: url(../fonts/chakra-petch-700.woff2) format("woff2"); }
 :root {
   --bg: #14161a;
   --panel: #1d2026;
@@ -123,6 +126,7 @@ main { padding-bottom: 24px; }
 .arena.locked { opacity: .45; }
 .foot { margin-top: 16px; text-align: center; }
 .foot .btn { color: var(--muted); }
+.foot .plink { display: block; margin-top: 10px; color: var(--muted); font-size: 12px; }
 
 /* battle */
 .battle { position: fixed; inset: 0; background: #0f1013; z-index: 30; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }

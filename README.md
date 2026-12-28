@@ -28,6 +28,24 @@ python3 -m http.server 8123   # then visit http://localhost:8123/
 - Armour takes a flat amount off every hit, so fast weak weapons struggle against plated bots,
   and the Arc Lance and Railspike pierce part of it.
 
+## Android app (Google Play)
+
+The game is set up to be wrapped as an Android app (a Trusted Web Activity: a small app that shows the
+live site full screen in Chrome). Pieces in this repo:
+
+- `manifest.webmanifest` + `icons/`: app name, colours and icons (full-bleed, safe for Android's round crop).
+- `sw.js`: service worker for offline play. Network first, so site updates show straight away; the stored
+  copy is used offline. Add any new game file to its `FILES` list.
+- `fonts/`: Chakra Petch stored locally (SIL Open Font License, `fonts/OFL.txt`), so nothing loads from other sites.
+- `js/back.js`: Android back button closes sheets, pauses then leaves fights, returns to the garage, and only
+  exits after "Press back again". It only runs in the installed app, not in a normal browser tab.
+- `privacy.html`: privacy policy (Play requires one). Linked under Arenas.
+- `store/`: Play listing art (512 icon, 1024x500 feature graphic, 1080x1920 screenshots), made by
+  `node tools/store-art.js` with the server running.
+
+Still to do: choose the app's package name, build the app bundle, and publish
+`bnbaldwin.com/.well-known/assetlinks.json` with the signing key's fingerprint.
+
 ## Code map
 
 | File | What it does |
@@ -39,6 +57,7 @@ python3 -m http.server 8123   # then visit http://localhost:8123/
 | `js/render.js` | Canvas drawing of bots, arenas, effects, the battle camera and part icons. |
 | `js/duel.js` | Packs a duel team into a short link code and checks a received one (parts, levels, weight, budget). |
 | `js/sfx.js` | Sound effects made with the Web Audio API (no sound files), with a mute toggle. |
+| `js/back.js` | Android back button handling for the installed app. |
 | `js/main.js` | Save game (localStorage), garage and arena screens, battle loop and input. |
 
 ## Tests
@@ -47,6 +66,7 @@ python3 -m http.server 8123   # then visit http://localhost:8123/
 node tests/sim.test.mjs          # simulation checks (Node 18+)
 python3 -m http.server 8123 &    # then, with Playwright installed:
 node tests/e2e.js [screenshot-dir]
+node tests/app.test.js           # manifest, offline play, local font, privacy page, back button
 node tools/balance.mjs           # can a player who won every earlier arena afford a winning team?
 node tools/gen-arenas.mjs        # rebuild and re-tune js/arenas.js (about 4 minutes)
 ```
