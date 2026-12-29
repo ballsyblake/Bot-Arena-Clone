@@ -352,7 +352,7 @@ export function absorbEvents(v, b) {
   }
 }
 
-export function drawBattle(v, b, rt, dt = 0) {
+export function drawBattle(v, b, rt, dt = 0, sel = null) {
   const { ctx } = v;
   fitView(v, b, dt);
   if (!v.floor || v.floorFor !== b) { v.floor = floorPattern(b); v.floorFor = b; }
@@ -364,6 +364,29 @@ export function drawBattle(v, b, rt, dt = 0) {
   ctx.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * (v.ox + (Math.random() - 0.5) * sh), dpr * (v.oy + (Math.random() - 0.5) * sh));
   ctx.drawImage(v.floor, 0, 0);
 
+  // order markers under the bots: where each Hold or Back bot is heading
+  for (const bot of b.bots) {
+    if (!bot.alive || bot.order === 'auto' || bot.order === 'push') continue;
+    if (bot.team === 1 && bot.order === 'hold') continue; // enemy holds are where they stand
+    const gx = bot.order === 'hold' ? bot.hx : bot.homeX, gy = bot.order === 'hold' ? bot.hy : bot.homeY;
+    const col = bot.team === 0 ? bot.color : '#e5484d';
+    ctx.globalAlpha = bot.team === 0 ? 0.8 : 0.45;
+    ctx.strokeStyle = col; ctx.lineWidth = 1.5;
+    if (Math.hypot(gx - bot.x, gy - bot.y) > 30) {
+      ctx.setLineDash([5, 6]);
+      ctx.beginPath(); ctx.moveTo(bot.x, bot.y); ctx.lineTo(gx, gy); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.beginPath(); ctx.arc(gx, gy, 9, 0, TAU); ctx.stroke();
+    if (bot.order === 'hold') { ctx.beginPath(); ctx.moveTo(gx - 5, gy); ctx.lineTo(gx + 5, gy); ctx.moveTo(gx, gy - 5); ctx.lineTo(gx, gy + 5); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  }
+  // selected bot
+  if (sel && sel.alive) {
+    ctx.strokeStyle = sel.color; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.lineDashOffset = -rt * 20;
+    ctx.beginPath(); ctx.arc(sel.x, sel.y, sel.st.r + 12, 0, TAU); ctx.stroke();
+    ctx.setLineDash([]); ctx.lineDashOffset = 0;
+  }
   // wrecks first, then living bots
   const order = [...b.bots].sort((p, q) => (p.alive ? 1 : 0) - (q.alive ? 1 : 0));
   for (const bot of order) {
@@ -444,6 +467,18 @@ export function drawBattle(v, b, rt, dt = 0) {
     ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(x - 1, y - 1, w + 2, 5);
     ctx.fillStyle = bot.team === 0 ? '#6fd36f' : '#e5484d';
     ctx.fillRect(x, y, w * Math.max(0, bot.hp / bot.maxHp), 3);
+  }
+  // order tags under bots that are not on Auto
+  ctx.font = 'bold 9px "Chakra Petch", system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  for (const bot of b.bots) {
+    if (!bot.alive || bot.order === 'auto') continue;
+    const label = bot.order === 'push' ? 'PUSH' : bot.order === 'hold' ? (bot.braced ? 'DUG IN' : 'HOLD') : 'BACK';
+    const y = bot.y + bot.st.r + 14;
+    const w = ctx.measureText(label).width + 8;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(bot.x - w / 2, y - 9, w, 12);
+    ctx.fillStyle = bot.team === 0 ? '#fff' : '#ff9b9b';
+    ctx.fillText(label, bot.x, y);
   }
   // damage numbers
   ctx.font = 'bold 11px "Chakra Petch", system-ui, sans-serif';

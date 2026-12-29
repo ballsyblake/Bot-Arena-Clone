@@ -195,6 +195,7 @@ async function duel(br) {
   const pt = await enemyPoint(q);
   await q.touchscreen.tap(pt.x, pt.y);
   check((await q.evaluate(() => window.__boltyard.battle.focus[0] && window.__boltyard.battle.focus[0].id)) === pt.id, 'duel phone: tap to focus fire works in duels');
+  check(!(await q.isVisible('#orders')) && (await q.evaluate(() => !window.__boltyard.battle.cpu.on)), 'duel phone: no orders bar or enemy commander in duels');
   await q.tap('#speedBtn'); await q.tap('#speedBtn');
   await waitResult(q);
   await shot(q, 'x3-duel-result');

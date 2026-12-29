@@ -75,7 +75,7 @@ export function winRate(team, arena, n, hmScale = 1, seed0 = 1000) {
   const enemy = enemyUnitsSim(arena, hmScale);
   const mine = playerUnits(team);
   for (let s = 0; s < n; s++) {
-    const r = runHeadless({ teams: [mine, enemy], layout: arena.layout, seed: seed0 + s, portrait: s % 2 === 1, smart: [false, !!arena.smart] });
+    const r = runHeadless({ teams: [mine, enemy], layout: arena.layout, seed: seed0 + s, portrait: s % 2 === 1, smart: [false, !!arena.smart], commander: true });
     if (r.winner === 0) w++;
   }
   return w / n;
