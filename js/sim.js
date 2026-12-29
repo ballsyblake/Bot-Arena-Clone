@@ -16,6 +16,12 @@ function mulberry32(seed) {
 }
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+export const ORDERS = ['auto', 'push', 'hold', 'back'];
+const BRACE = 0.9;       // damage taken while dug in on a Hold point
+const FLANK_STRAFE = 0.6; // how hard the enemy circles a held line (more circling = worse aim, tuned with tools/orders-sim.mjs)
+const REPAIR_RATE = 0.04; // share of max HP repaired per second while falling back out of fire
+const REPAIR_CAP = 0.25;  // most a bot can repair in one fight, so retreating can't stall a timeout
 const angDiff = (a, b) => {
   let d = b - a;
   while (d > Math.PI) d -= Math.PI * 2;
@@ -37,7 +43,7 @@ function rotObs(o) {
 /**
  * teams: [[unit,...],[unit,...]] where unit = { st, tactic, color, name }
  */
-export function createBattle({ teams, layout = 'pit', seed = 1, portrait = false, smart = [false, false] }) {
+export function createBattle({ teams, layout = 'pit', seed = 1, portrait = false, smart = [false, false], commander = false }) {
   const W = portrait ? LAND.H : LAND.W;
   const H = portrait ? LAND.W : LAND.H;
   const obs = (LAYOUTS[layout] || []).map((o) => (portrait ? rotObs(o) : { ...o }));
@@ -45,6 +51,8 @@ export function createBattle({ teams, layout = 'pit', seed = 1, portrait = false
   const b = {
     W, H, obs, rand, t: 0, bots: [], shots: [], events: [], over: false, winner: -1,
     focus: [null, null], portrait, smart, smartT: [0, 0],
+    // commander: the CPU team reads the player's orders and answers them (campaign only)
+    cpu: { on: commander, mode: 'normal', t: 1, baitT: 0, msg: null },
   };
   let id = 0;
   teams.forEach((units, team) => {
@@ -64,6 +72,9 @@ export function createBattle({ teams, layout = 'pit', seed = 1, portrait = false
         // movement personality, rolled fresh every fight
         pref: 0.75 + rand() * 0.5, sway: 0.6 + rand() * 0.9, wa: rand() * Math.PI * 2,
         sideT: 1 + rand() * 2.5, jukeT: 0, jukeX: 0, jukeY: 0,
+        // orders: auto (follow its tactic), push, hold (at hx,hy), back (to its start line)
+        order: 'auto', hx: x, hy: y, homeX: x, homeY: y, braced: false, calmT: 0,
+        repLeft: st.hp * REPAIR_CAP, flank: false, hunt: null,
       });
     });
   });
@@ -131,6 +142,8 @@ function obsGap(o, x, y) {
 // ---------- combat ----------
 function damage(b, t, raw, pierce, src) {
   if (!t.alive) return;
+  t.calmT = 0;
+  if (t.braced) raw *= BRACE;
   if (t.st.shield) {
     t.shieldT = 3;
     if (t.shield > 0) {
@@ -221,10 +234,16 @@ function think(b, bot, dt) {
     if (bot.shieldT <= 0) bot.shield = Math.min(st.shield, bot.shield + 14 * dt);
   }
   if (bot.hitT > 0) bot.hitT -= dt;
+  bot.calmT += dt;
+  if (bot.order === 'back' && bot.calmT > 1.5 && bot.repLeft > 0 && bot.hp < bot.maxHp) {
+    const r = Math.min(bot.repLeft, bot.maxHp - bot.hp, bot.maxHp * REPAIR_RATE * dt);
+    bot.hp += r; bot.repLeft -= r;
+  }
 
   const f = b.focus[bot.team];
   bot.retarget -= dt;
-  if (f && f.alive) bot.target = f;
+  if (bot.hunt && bot.hunt.alive) bot.target = bot.hunt;
+  else if (f && f.alive) bot.target = f;
   else if (!bot.target || !bot.target.alive || bot.retarget <= 0) {
     bot.target = pickTarget(b, bot);
     bot.retarget = 0.5 + b.rand() * 0.6;
@@ -232,6 +251,16 @@ function think(b, bot, dt) {
   const t = bot.target;
   let mx = 0, my = 0;
   let aimA = bot.ta, edge = Infinity, los = false;
+  const ord = bot.order;
+  // Hold and Back move to a point and fight from there instead of chasing
+  const goal = ord === 'hold' ? [bot.hx, bot.hy] : ord === 'back' ? [bot.homeX, bot.homeY] : null;
+  let gd = 0;
+  if (goal) {
+    const gx = goal[0] - bot.x, gy = goal[1] - bot.y;
+    gd = Math.hypot(gx, gy) || 1;
+    if (gd > (ord === 'hold' ? 20 : 45)) { const k = Math.min(1.3, gd / 60); mx += (gx / gd) * k; my += (gy / gd) * k; }
+  }
+  bot.braced = ord === 'hold' && gd < 34;
 
   if (t) {
     const dx = t.x - bot.x, dy = t.y - bot.y;
@@ -241,14 +270,18 @@ function think(b, bot, dt) {
     los = hasLOS(b, bot.x, bot.y, t.x, t.y);
     const minNeed = Math.max(0, ...st.weapons.map((w) => w.min || 0));
     let want;
-    if (bot.tactic === 'range') want = Math.max(minNeed + 10, st.minRange * Math.min(0.95, 0.85 * bot.pref));
+    if (ord === 'push') want = Math.max(minNeed + 10, st.minRange * 0.35);
+    else if (bot.tactic === 'range' || bot.flank) want = Math.max(minNeed + 10, st.minRange * Math.min(0.95, 0.85 * bot.pref));
     else if (bot.tactic === 'flank') want = Math.max(minNeed + 10, st.minRange * 0.7 * bot.pref);
     else want = Math.max(minNeed + 10, st.minRange * 0.45 * bot.pref);
     // now and then switch strafe direction
     bot.sideT -= dt;
     if (bot.sideT <= 0) { if (b.rand() < 0.45) bot.side = -bot.side; bot.sideT = 1.2 + b.rand() * 2.8; }
     const px = -uy * bot.side, py = ux * bot.side;
-    if (!los) {
+    if (goal) {
+      // already moving to its point; a little sidestep once it gets there
+      if (los && gd < 45) { mx += px * 0.25 * bot.sway; my += py * 0.25 * bot.sway; }
+    } else if (!los) {
       mx += ux; my += uy;
       const o = blocker(b, bot.x, bot.y, t.x, t.y);
       if (o) {
@@ -258,9 +291,9 @@ function think(b, bot, dt) {
         mx += qx * 1.1; my += qy * 1.1;
       }
     } else {
-      let strafe = (bot.tactic === 'flank' ? 0.9 : bot.tactic === 'range' ? 0.35 : 0.2) * bot.sway;
+      let strafe = (bot.flank ? FLANK_STRAFE : ord === 'push' ? 0.12 : bot.tactic === 'flank' ? 0.9 : bot.tactic === 'range' ? 0.35 : 0.2) * bot.sway;
       if (edge > want) { mx += ux; my += uy; }
-      else if (edge < minNeed || (bot.tactic !== 'rush' && edge < want * 0.6)) { mx -= ux; my -= uy; }
+      else if (edge < minNeed || (ord !== 'push' && bot.tactic !== 'rush' && edge < want * 0.6)) { mx -= ux; my -= uy; }
       else strafe *= 1.4;
       mx += px * strafe; my += py * strafe;
     }
@@ -272,10 +305,10 @@ function think(b, bot, dt) {
 
   // random wander, plus the odd sideways juke
   bot.wa += (b.rand() - 0.5) * 6 * dt;
-  const wk = los ? 0.45 : 0.2;
+  const wk = (los ? 0.45 : 0.2) * (goal ? 0.3 : 1);
   mx += Math.cos(bot.wa) * wk; my += Math.sin(bot.wa) * wk;
   if (bot.jukeT > 0) { bot.jukeT -= dt; mx += bot.jukeX; my += bot.jukeY; }
-  else if (t && los && b.rand() < dt * 0.3) {
+  else if (t && los && !goal && b.rand() < dt * 0.3) {
     const s2 = b.rand() < 0.5 ? 1 : -1;
     const ang = Math.atan2(t.y - bot.y, t.x - bot.x) + s2 * (Math.PI / 2) + (b.rand() - 0.5) * 0.8;
     bot.jukeT = 0.35 + b.rand() * 0.45; bot.jukeX = Math.cos(ang) * 1.6; bot.jukeY = Math.sin(ang) * 1.6;
@@ -300,7 +333,7 @@ function think(b, bot, dt) {
   }
 
   const ml = Math.hypot(mx, my);
-  const sp = st.spd;
+  const sp = st.spd * (ord === 'push' ? 1.1 : 1);
   const tvx = ml > 0.05 ? (mx / ml) * sp * Math.min(1, ml) : 0;
   const tvy = ml > 0.05 ? (my / ml) * sp * Math.min(1, ml) : 0;
   const acc = Math.min(1, dt * 5);
@@ -406,9 +439,74 @@ function teamFocus(b, team, dt) {
   b.focus[team] = best;
 }
 
+// Give one bot an order. Hold takes an optional point; it is kept inside the arena and out of obstacles.
+export function setOrder(b, bot, order, x, y) {
+  if (!bot || !bot.alive || !ORDERS.includes(order)) return;
+  bot.order = order;
+  if (order === 'hold') {
+    let hx = x ?? bot.x, hy = y ?? bot.y;
+    const m = bot.st.r + 10;
+    hx = clamp(hx, m, b.W - m); hy = clamp(hy, m, b.H - m);
+    if (inObs(b, hx, hy)) { hx = bot.x; hy = bot.y; }
+    bot.hx = hx; bot.hy = hy;
+  }
+}
+
+const COUNTER = {
+  hunt: 'Enemy hunts your retreating bot',
+  flank: 'Enemy circles round your line',
+  bait: 'Enemy falls back to draw you in',
+  counter: 'Enemy counter-attacks',
+  allin: 'Enemy goes all in',
+};
+
+// The CPU commander. Every second or two it looks at what the player's bots were told to do
+// and picks an answer, so orders are a back-and-forth rather than a free win:
+// a hurt bot that falls back gets hunted, a held line gets circled, a push gets drawn in then hit.
+function commander(b, dt) {
+  const c = b.cpu;
+  c.t -= dt;
+  if (c.t > 0) return;
+  const step = b.smart[1] ? 1.2 : 2.2; // smart arenas read you faster
+  c.t = step;
+  const mine = b.bots.filter((x) => x.alive && x.team === 0);
+  const foes = b.bots.filter((x) => x.alive && x.team === 1);
+  if (!mine.length || !foes.length) return;
+  const frac = (L) => L.reduce((s, x) => s + x.hp, 0) / b.bots.filter((x) => x.team === L[0].team).reduce((s, x) => s + x.maxHp, 0);
+  const count = (o) => mine.filter((x) => x.order === o).length;
+  const fleeing = mine.filter((x) => x.order === 'back' && x.hp < x.maxHp * 0.6);
+  let mode = 'normal';
+  if (b.t > BATTLE_TIME - 20 && frac(foes) <= frac(mine) + 0.02) mode = 'allin';
+  else if (fleeing.length) mode = 'hunt';
+  else if (count('hold') * 2 > mine.length) mode = 'flank';
+  else if (count('push') * 2 > mine.length) mode = c.baitT >= 4 ? 'counter' : 'bait';
+  c.baitT = mode === 'bait' ? c.baitT + step : mode === 'counter' ? c.baitT : 0;
+  if (mode !== c.mode && mode !== 'normal') c.msg = { text: COUNTER[mode], t: b.t };
+  c.mode = mode;
+
+  let hunter = null;
+  if (mode === 'hunt') hunter = foes.reduce((m, x) => (x.st.spd > m.st.spd ? x : m));
+  const prey = fleeing.reduce((m, x) => (!m || x.hp / x.maxHp < m.hp / m.maxHp ? x : m), null);
+  for (const e of foes) {
+    e.flank = mode === 'flank';
+    e.hunt = e === hunter ? prey : null;
+    let o = 'auto';
+    if (e === hunter || mode === 'counter' || mode === 'allin') o = 'push';
+    else if (mode === 'bait') o = e.st.minRange > 160 ? 'back' : 'hold';
+    // smart teams also pull a badly hurt bot out to repair, if a team-mate is left to cover it
+    if (b.smart[1] && mode !== 'allin' && foes.length > 1 && e !== hunter) {
+      if (e.order === 'back' && e.retreat && e.hp < e.maxHp * 0.45 && e.repLeft > 0) o = 'back';
+      else if (e.hp < e.maxHp * 0.3 && e.repLeft > 0) o = 'back';
+    }
+    e.retreat = o === 'back' && mode !== 'bait';
+    if (o !== e.order) setOrder(b, e, o);
+  }
+}
+
 export function step(b, dt) {
   if (b.over) return;
   b.t += dt;
+  if (b.cpu.on) commander(b, dt);
   for (let tm = 0; tm < 2; tm++) if (b.smart[tm]) teamFocus(b, tm, dt);
   for (const bot of b.bots) if (bot.alive) think(b, bot, dt);
   for (const bot of b.bots) {

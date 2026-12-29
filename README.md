@@ -25,6 +25,14 @@ python3 -m http.server 8123   # then visit http://localhost:8123/
   friend's browser checks every part and the budget, then runs the fight. They can send their team back.
 - **Battle**: bots fight on their own using the tactic you set (Rush, Range, Flank).
   Tap or click an enemy to make your whole team focus it. Speed 1x/2x/4x and pause in the top bar.
+- **Orders** (campaign only): pause any time, pick a bot (or All) in the bottom bar, then **Push**
+  (close in fast), **Hold** (stay put and dig in: 10% less damage taken), **Back** (retreat to your start
+  line and repair up to 25% HP once out of fire) or **Auto** (its garage tactic). With a bot selected,
+  tap the floor to send it there. Keys: Space pause, 1-3 pick a bot, 0 all, P/H/B/A orders.
+  The enemy commander reads your orders and answers: it hunts a hurt bot that falls back, circles a
+  held line, falls back from a push to draw you in and then counter-attacks, and goes all in near the
+  end if it is behind. Smart teams (arena 6+) also pull their own badly hurt bots back. Duels have no
+  orders, because the other team is run by the computer and live orders would be an unfair edge.
 - Armour takes a flat amount off every hit, so fast weak weapons struggle against plated bots,
   and the Arc Lance and Railspike pierce part of it.
 
@@ -67,7 +75,9 @@ node tests/sim.test.mjs          # simulation checks (Node 18+)
 python3 -m http.server 8123 &    # then, with Playwright installed:
 node tests/e2e.js [screenshot-dir]
 node tests/app.test.js           # manifest, offline play, local font, privacy page, back button
+node tests/orders-e2e.js [dir]   # pause, per-bot orders, tap-to-move, enemy reactions (desktop + iPhone)
 node tools/balance.mjs           # can a player who won every earlier arena afford a winning team?
+node tools/orders-sim.mjs 10 16  # win rates for Auto / Hold / Push / retreat-and-repair order styles
 node tools/gen-arenas.mjs        # rebuild and re-tune js/arenas.js (about 4 minutes)
 ```
 

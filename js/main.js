@@ -6,7 +6,7 @@ import {
 } from './data.js';
 import { unlock as unlockSound, play, eventSound, soundOn, setSound } from './sfx.js';
 import { botStats, buildIssue, partsWeight, power, enemyBuild, enemyTactic } from './bot.js';
-import { createBattle, step } from './sim.js';
+import { createBattle, step, setOrder } from './sim.js';
 import { DUEL_BUDGET, encodeTeam, decodeTeam, layoutFor, cleanName } from './duel.js';
 import { installBack } from './back.js';
 import { drawBot, partIcon, botThumb, createView, drawBattle, absorbEvents, tickView, screenToWorld } from './render.js';
@@ -483,6 +483,58 @@ async function shareChallenge(text) {
 // ---------- battle ----------
 let B = null, view = null, arenaIdx = 0, speed = 1, paused = false, endT = 0, raf = 0, last = 0, rt = 0, resultShown = false;
 let countT = 0, countShown = -1; // pre-fight countdown (seconds left)
+let sel = null, msgSeen = null, ordT = 0; // selected bot for orders (null = whole team)
+
+// ---------- orders ----------
+const ORDER_LABEL = { auto: 'Auto', push: 'Push', hold: 'Hold', back: 'Back' };
+function buildOrders() {
+  if (!B) return;
+  const mine = B.bots.filter((x) => x.team === 0);
+  $('#who').innerHTML = (mine.length > 1 ? '<button data-act="sel" data-id="-1">All</button>' : '')
+    + mine.map((x) => `<button data-act="sel" data-id="${x.id}" style="--c:${x.color}">${esc(x.name)}</button>`).join('');
+  refreshOrders();
+}
+function refreshOrders() {
+  if (!B) return;
+  if (sel && !sel.alive) sel = null;
+  const mine = B.bots.filter((x) => x.team === 0 && x.alive);
+  const solo = mine.length === 1 ? mine[0] : sel;
+  document.querySelectorAll('#who button').forEach((btn) => {
+    const id = +btn.dataset.id;
+    const bot = B.bots[id];
+    btn.classList.toggle('on', id < 0 ? !sel : bot === solo);
+    btn.disabled = id >= 0 && !bot.alive;
+  });
+  const cur = solo ? solo.order : mine.every((x) => x.order === mine[0]?.order) ? mine[0]?.order : null;
+  document.querySelectorAll('#ords button').forEach((btn) => btn.classList.toggle('on', btn.dataset.o === cur));
+}
+function giveOrder(o, x, y) {
+  if (!B || B.over) return;
+  const mine = B.bots.filter((b) => b.team === 0 && b.alive);
+  const who = sel && sel.alive ? [sel] : mine;
+  who.forEach((bot, i) => {
+    // a team sent to one spot spreads out round it instead of piling up
+    const off = who.length > 1 && x != null ? (i - (who.length - 1) / 2) * 56 : 0;
+    const px = x == null ? undefined : B.portrait ? x + off : x;
+    const py = y == null ? undefined : B.portrait ? y : y + off;
+    setOrder(B, bot, o, px, py);
+  });
+  play('tick');
+  $('#hint').style.opacity = 0;
+  refreshOrders();
+}
+function selectBot(bot) {
+  sel = bot && bot !== sel ? bot : null;
+  refreshOrders();
+}
+function setPaused(p) {
+  paused = p;
+  $('#pauseBtn').textContent = p ? '>' : 'II';
+  $('#battle').classList.toggle('paused', p);
+  const hint = $('#hint');
+  if (p && arenaIdx >= 0) { hint.textContent = 'Paused · pick a bot, then an order or a spot'; hint.style.opacity = 1; }
+  else if (!p) hint.style.opacity = 0;
+}
 
 function startBattle(i) {
   const duel = i < 0;
@@ -498,18 +550,24 @@ function startBattle(i) {
   const portrait = c.clientHeight > c.clientWidth * 1.05;
   const foes = duel ? duelUnits(incoming.team, ENEMY_COLOR, 'R') : enemyUnits(ARENAS[i]);
   const layout = duel ? layoutFor(incoming.code) : ARENAS[i].layout;
-  B = createBattle({ teams: [team, foes], layout, seed: (Date.now() % 100000) + 1, portrait, smart: [false, duel || !!ARENAS[i].smart] });
+  // Orders and the CPU commander are campaign only: in a duel the other team is run by the computer,
+  // so live orders would give whoever plays the link a big edge.
+  B = createBattle({ teams: [team, foes], layout, seed: (Date.now() % 100000) + 1, portrait, smart: [false, duel || !!ARENAS[i].smart], commander: !duel });
   view = createView(c);
-  paused = false; endT = 0; resultShown = false; rt = 0;
+  paused = false; endT = 0; resultShown = false; rt = 0; sel = null; msgSeen = null;
   $('#pauseBtn').textContent = 'II';
+  el.classList.toggle('cmd', !duel);
+  el.classList.remove('paused');
+  buildOrders();
   $('#result').classList.add('hidden');
   const a = duel ? null : ARENAS[i];
   $('#countTitle').innerHTML = duel ? `vs ${esc(incoming.name)}` : `${a.name}${a.boss ? ' <span class="tag">BOSS</span>' : ''}`;
   $('#count').classList.remove('hidden');
   countT = 2.4; countShown = -1;
   const hint = $('#hint');
+  hint.textContent = duel ? 'Tap a foe to focus fire' : 'Tap a foe to focus fire · pause to give orders';
   hint.style.opacity = 1;
-  setTimeout(() => (hint.style.opacity = 0), 5000);
+  setTimeout(() => { if (!paused) hint.style.opacity = 0; }, 5000);
   last = performance.now();
   cancelAnimationFrame(raf);
   raf = requestAnimationFrame(loop);
@@ -543,11 +601,14 @@ function loop(now) {
     tickView(view, real * speed);
     rt += real * speed;
   }
-  drawBattle(view, B, rt, real);
+  drawBattle(view, B, rt, real, sel);
   const sum = (t, k) => B.bots.filter((x) => x.team === t).reduce((s, x) => s + Math.max(0, x[k]), 0);
   $('#hpA').style.width = (100 * sum(0, 'hp')) / sum(0, 'maxHp') + '%';
   $('#hpB').style.width = (100 * sum(1, 'hp')) / sum(1, 'maxHp') + '%';
   $('#clock').textContent = Math.max(0, Math.ceil(BATTLE_TIME - B.t));
+  const m = B.cpu.msg;
+  if (m && m !== msgSeen) { msgSeen = m; const it = $('#intent'); it.textContent = m.text; it.classList.add('on'); clearTimeout(it._t); it._t = setTimeout(() => it.classList.remove('on'), 2600); }
+  if ((ordT -= real) <= 0) { ordT = 0.25; refreshOrders(); }
   if (B.over && !resultShown) {
     endT += real;
     if (endT > 1.1) showResult();
@@ -633,20 +694,37 @@ function leaveBattle() {
   render();
 }
 
-// tap a foe to focus fire; tap it again or empty floor to clear
+// Tap a foe to focus fire (again to clear). In the campaign, tap your own bot to select it,
+// and with a bot selected tap the floor to send it there (it holds that spot).
 $('#arena').addEventListener('pointerdown', (e) => {
   if (!B || B.over) return;
   const r = e.currentTarget.getBoundingClientRect();
   const p = screenToWorld(view, e.clientX - r.left, e.clientY - r.top);
   let best = null, bd = Infinity;
+  const cmd = arenaIdx >= 0;
   for (const bot of B.bots) {
-    if (!bot.alive || bot.team !== 1) continue;
+    if (!bot.alive || (bot.team === 0 && !cmd)) continue;
     const d = Math.hypot(bot.x - p.x, bot.y - p.y);
     if (d < bot.st.r + 22 && d < bd) { bd = d; best = bot; }
   }
   if (countT > 0) { countT = 0.01; return; } // tap skips the countdown
-  B.focus[0] = best && best !== B.focus[0] ? best : null;
+  if (best && best.team === 0) { selectBot(best); return; }
+  if (best) B.focus[0] = best !== B.focus[0] ? best : null;
+  else if (cmd && sel) giveOrder('hold', p.x, p.y);
+  else B.focus[0] = null;
   $('#hint').style.opacity = 0;
+});
+
+// keyboard: Space pauses, 1-3 pick a bot, 0 the whole team, P/H/B/A give Push/Hold/Back/Auto
+document.addEventListener('keydown', (e) => {
+  if (!B || B.over || !isOpen('#battle') || e.target.closest('input')) return;
+  const k = e.key.toLowerCase();
+  if (k === ' ') { e.preventDefault(); setPaused(!paused); return; }
+  if (arenaIdx < 0) return;
+  const mine = B.bots.filter((x) => x.team === 0);
+  if (k === '0') selectBot(null);
+  else if (/^[1-3]$/.test(k) && mine[+k - 1]?.alive) { sel = null; selectBot(mine[+k - 1]); }
+  else if ({ p: 1, h: 1, b: 1, a: 1 }[k]) giveOrder({ p: 'push', h: 'hold', b: 'back', a: 'auto' }[k]);
 });
 
 // ---------- preview animation ----------
@@ -671,7 +749,7 @@ function showIntro() {
     <p>Build bots. Win arena fights. Spend the credits. Repeat.</p>
     <ol><li>Garage: tap a slot to fit, buy or upgrade parts.</li>
     <li>Arenas: pick a fight. Bots battle on their own.</li>
-    <li>In battle, tap a foe to focus fire.</li></ol>
+    <li>In battle, tap a foe to focus fire. Pause any time to order each bot to Push, Hold or fall Back; the enemy answers your orders.</li></ol>
     <button class="btn acc" style="width:100%;padding:10px" data-act="introdone">Start</button></div>`;
   sh.classList.remove('hidden');
   sh.dataset.slot = '';
@@ -720,7 +798,9 @@ document.addEventListener('click', (e) => {
     case 'leave': leaveBattle(); break;
     case 'quit': leaveBattle(); toast('Left the arena: no pay'); break;
     case 'speed': speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; el.textContent = speed + 'x'; break;
-    case 'pause': paused = !paused; el.textContent = paused ? '>' : 'II'; break;
+    case 'pause': setPaused(!paused); break;
+    case 'sel': selectBot(+d.id < 0 ? null : B && B.bots[+d.id]); break;
+    case 'order': giveOrder(d.o); break;
     case 'introdone': C.intro = true; try { localStorage.setItem(SAVE_KEY, JSON.stringify(C)); } catch (er) { /* */ } closeSheet(); break;
     case 'reset':
       if (!resetArmed) { resetArmed = true; el.textContent = 'Tap again to wipe save'; setTimeout(() => { resetArmed = false; if (el.isConnected) el.textContent = 'Reset progress'; }, 3000); break; }
@@ -740,7 +820,7 @@ const isOpen = (sel) => !$(sel).classList.contains('hidden');
 installBack(() => {
   if (isOpen('#battle')) {
     if (isOpen('#result')) { leaveBattle(); return true; }
-    if (!paused) { paused = true; $('#pauseBtn').textContent = '>'; toast('Paused. Back again leaves the fight (no pay)'); return true; }
+    if (!paused) { setPaused(true); toast('Paused. Back again leaves the fight (no pay)'); return true; }
     leaveBattle(); toast('Left the arena: no pay'); return true;
   }
   if (isOpen('#sheet')) {
@@ -760,4 +840,4 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { /* no offline mode */ }));
 }
 
-window.__boltyard = { get state() { return S; }, get campaign() { return C; }, get duel() { return DU; }, get battle() { return B; }, get view() { return view; } };
+window.__boltyard = { get state() { return S; }, get campaign() { return C; }, get duel() { return DU; }, get battle() { return B; }, get view() { return view; }, get sel() { return sel; } };
