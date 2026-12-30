@@ -259,3 +259,19 @@ h4.sub { margin: 14px 2px 6px; font-size: 11px; color: var(--muted); letter-spac
 .banner small { display: block; font-weight: 500; letter-spacing: 1px; color: var(--muted); font-size: 11px; }
 .banner.gold { background: rgba(255,201,74,.14); border-color: #8a6a1f; color: #ffc94a; font-size: 16px; }
 .goals .bon { display: inline-flex; align-items: center; gap: 2px; color: var(--muted); }
+
+/* how to play tour */
+.snd.help { font-weight: 700; font-size: 16px; }
+.tut-hole { position: fixed; z-index: 90; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(8,9,11,.72); outline: 2px solid var(--acc); pointer-events: none; }
+.tut-hole.round { border-radius: 50%; animation: tutPulse 1.2s ease-in-out infinite; }
+.tut-hole.full { outline: 0; }
+@keyframes tutPulse { 50% { outline-offset: 4px; } }
+.tut-tip { position: fixed; z-index: 91; background: var(--panel); border: 1px solid var(--acc); border-radius: 12px; padding: 10px 12px; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+.tut-tip b { display: block; font-size: 16px; letter-spacing: 1px; text-transform: uppercase; color: var(--acc); margin-bottom: 2px; }
+.tut-tip p { margin: 0 0 8px; font-size: 14px; line-height: 1.35; }
+.tut-row { display: flex; align-items: center; gap: 8px; }
+.tut-row span { flex: 1; text-align: right; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.tut-skip { color: var(--muted); font-size: 12px; text-decoration: underline; padding: 4px 0; }
+.tut-row .btn { padding: 7px 14px; }
+.tut-done { color: var(--muted); font-size: 13px; margin: 8px 0 10px; }
+body.tut-dock .sheet-in { max-height: calc(100dvh - var(--tut-h, 120px)); }

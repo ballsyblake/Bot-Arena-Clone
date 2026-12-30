@@ -12,6 +12,10 @@ python3 -m http.server 8123   # then visit http://localhost:8123/
 
 ## How it plays
 
+- **How to play**: a first visit opens a short guided tour (the **?** button in the top bar replays it).
+  It highlights one thing at a time, waits for you to do it (open a part slot, go to Arenas), then runs
+  a practice fight against two soft training bots: it pauses after the countdown to show the top bar,
+  focus fire and orders. Practice pays nothing and saves no progress. Code: `js/tutorial.js`.
 - **Garage**: each bot has a Frame (HP, carry capacity, weapon slots), a Drive (speed), 1 to 3 Weapons,
   Plating (HP and armour) and a Module. Tap a slot to buy, fit, upgrade (L1 to L3) or sell parts.
   Weight must stay under the frame's capacity, and heavy bots slow down if the drive can't pull them.
@@ -76,6 +80,7 @@ python3 -m http.server 8123 &    # then, with Playwright installed:
 node tests/e2e.js [screenshot-dir]
 node tests/app.test.js           # manifest, offline play, local font, privacy page, back button
 node tests/orders-e2e.js [dir]   # pause, per-bot orders, tap-to-move, enemy reactions (desktop + iPhone)
+node tests/tutorial-e2e.js [dir] # How to play tour + practice fight (desktop, iPhone 13, iPhone SE, landscape)
 node tools/balance.mjs           # can a player who won every earlier arena afford a winning team?
 node tools/orders-sim.mjs 10 16  # win rates for Auto / Hold / Push / retreat-and-repair order styles
 node tools/gen-arenas.mjs        # rebuild and re-tune js/arenas.js (about 4 minutes)

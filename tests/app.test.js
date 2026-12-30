@@ -62,8 +62,8 @@ const toastText = (p) => p.evaluate(() => document.querySelector('#toast').textC
     await ctx.addInitScript(() => { window.BOLTYARD_BACK = true; });
     const p = await ctx.newPage();
     await p.goto(URL);
-    // intro sheet is open on a first visit; the first tap arms the back guard
-    await p.tap('[data-act="introdone"]');
+    // the How to play tour opens on a first visit; the first tap arms the back guard
+    await p.tap('[data-tut="skip"]');
     await p.tap('[data-act="slot"]');
     check(!(await hidden(p, '#sheet')), 'parts sheet open');
     await p.goBack();
@@ -101,7 +101,7 @@ const toastText = (p) => p.evaluate(() => document.querySelector('#toast').textC
     const p = await ctx.newPage();
     await p.goto('about:blank');
     await p.goto(URL);
-    await p.click('[data-act="introdone"]');
+    await p.click('[data-tut="skip"]');
     await p.goBack();
     check(p.url() === 'about:blank', 'in a browser tab, back leaves the page as normal');
     await ctx.close();

@@ -9,6 +9,7 @@ import { botStats, buildIssue, partsWeight, power, enemyBuild, enemyTactic } fro
 import { createBattle, step, setOrder } from './sim.js';
 import { DUEL_BUDGET, encodeTeam, decodeTeam, layoutFor, cleanName } from './duel.js';
 import { installBack } from './back.js';
+import { createTutorial } from './tutorial.js';
 import { drawBot, partIcon, botThumb, createView, drawBattle, absorbEvents, tickView, screenToWorld } from './render.js';
 
 const SAVE_KEY = 'boltyard.v1';
@@ -522,6 +523,7 @@ function giveOrder(o, x, y) {
   play('tick');
   $('#hint').style.opacity = 0;
   refreshOrders();
+  tut.signal('order', o);
 }
 function selectBot(bot) {
   sel = bot && bot !== sel ? bot : null;
@@ -534,25 +536,44 @@ function setPaused(p) {
   const hint = $('#hint');
   if (p && arenaIdx >= 0) { hint.textContent = 'Paused · pick a bot, then an order or a spot'; hint.style.opacity = 1; }
   else if (!p) hint.style.opacity = 0;
+  tut.signal('pause', p);
 }
 
-function startBattle(i) {
+// Practice fight for the How to play tour: two slow, soft training bots, no pay and nothing saved.
+const PRACTICE_FOE = { f: 'skiff', d: 'rollers', w: ['rivet'], p: null, m: null, lv: 1, hm: 0.7 };
+function practiceUnits() {
+  return [0, 1].map((k) => {
+    const b = enemyBuild(PRACTICE_FOE);
+    const st = botStats(b, PRACTICE_FOE.hm);
+    st.weapons = st.weapons.map((w) => ({ ...w, dmg: w.dmg * 0.2 })); // they barely scratch you
+    return { st, tactic: 'rush', color: ENEMY_COLOR, name: 'T' + (k + 1), look: lookOf(b, ENEMY_COLOR) };
+  });
+}
+function starterUnit() {
+  const b = { frame: { key: 'skiff', lvl: 1 }, drive: { key: 'rollers', lvl: 1 }, weapons: [{ key: 'rivet', lvl: 1 }], plate: null, module: null };
+  return { st: botStats(b), tactic: 'rush', color: TEAM_COLORS[0], name: 'B1', look: lookOf(b, TEAM_COLORS[0]) };
+}
+let practice = false;
+
+function startBattle(i, opts = {}) {
   const duel = i < 0;
+  practice = !!opts.practice;
   S = duel ? DU : C;
   closeSheet();
-  const team = duel ? duelUnits(duelTeam(), null, 'B') : teamUnits();
+  let team = duel ? duelUnits(duelTeam(), null, 'B') : teamUnits();
+  if (practice && !team.length) team = [starterUnit()]; // a broken garage still gets to practise
   if (!team.length) { toast('No bot is ready: check the garage'); tab = 'garage'; render(); return; }
-  if (!duel && team.length < S.bays) toast(`${S.bays - team.length} bot sits out (not ready)`);
+  if (!duel && !practice && team.length < S.bays) toast(`${S.bays - team.length} bot sits out (not ready)`);
   arenaIdx = i;
   const el = $('#battle');
   el.classList.remove('hidden');
   const c = $('#arena');
   const portrait = c.clientHeight > c.clientWidth * 1.05;
-  const foes = duel ? duelUnits(incoming.team, ENEMY_COLOR, 'R') : enemyUnits(ARENAS[i]);
-  const layout = duel ? layoutFor(incoming.code) : ARENAS[i].layout;
+  const foes = duel ? duelUnits(incoming.team, ENEMY_COLOR, 'R') : practice ? practiceUnits() : enemyUnits(ARENAS[i]);
+  const layout = duel ? layoutFor(incoming.code) : practice ? 'pit' : ARENAS[i].layout;
   // Orders and the CPU commander are campaign only: in a duel the other team is run by the computer,
   // so live orders would give whoever plays the link a big edge.
-  B = createBattle({ teams: [team, foes], layout, seed: (Date.now() % 100000) + 1, portrait, smart: [false, duel || !!ARENAS[i].smart], commander: !duel });
+  B = createBattle({ teams: [team, foes], layout, seed: (Date.now() % 100000) + 1, portrait, smart: [false, !practice && (duel || !!ARENAS[i].smart)], commander: !duel && !practice });
   view = createView(c);
   paused = false; endT = 0; resultShown = false; rt = 0; sel = null; msgSeen = null;
   $('#pauseBtn').textContent = 'II';
@@ -561,12 +582,12 @@ function startBattle(i) {
   buildOrders();
   $('#result').classList.add('hidden');
   const a = duel ? null : ARENAS[i];
-  $('#countTitle').innerHTML = duel ? `vs ${esc(incoming.name)}` : `${a.name}${a.boss ? ' <span class="tag">BOSS</span>' : ''}`;
+  $('#countTitle').innerHTML = duel ? `vs ${esc(incoming.name)}` : practice ? 'Practice' : `${a.name}${a.boss ? ' <span class="tag">BOSS</span>' : ''}`;
   $('#count').classList.remove('hidden');
   countT = 2.4; countShown = -1;
   const hint = $('#hint');
   hint.textContent = duel ? 'Tap a foe to focus fire' : 'Tap a foe to focus fire · pause to give orders';
-  hint.style.opacity = 1;
+  hint.style.opacity = tut.active ? 0 : 1;
   setTimeout(() => { if (!paused) hint.style.opacity = 0; }, 5000);
   last = performance.now();
   cancelAnimationFrame(raf);
@@ -588,7 +609,7 @@ function loop(now) {
       $('#countNum').textContent = n > 0 ? n : 'GO';
       play(n > 0 ? 'tick' : 'go');
     }
-    if (countT <= 0) setTimeout(() => $('#count').classList.add('hidden'), 350);
+    if (countT <= 0) { setTimeout(() => $('#count').classList.add('hidden'), 350); tut.signal('fightStart'); }
   } else if (!paused) {
     acc += real * speed;
     while (acc >= DT) {
@@ -646,6 +667,7 @@ function showDuelResult() {
 function showResult() {
   resultShown = true;
   if (arenaIdx < 0) { showDuelResult(); return; }
+  if (practice) { showPracticeResult(); return; }
   const a = ARENAS[arenaIdx];
   const win = B.winner === 0;
   const first = win && !S.beaten.includes(arenaIdx);
@@ -687,9 +709,26 @@ function showResult() {
   earned.forEach((e, k) => e && setTimeout(() => play('star'), 600 + k * 300));
 }
 
+function showPracticeResult() {
+  const win = B.winner === 0;
+  $('#result').innerHTML = `<div class="box">
+    <h2 class="win">${win ? 'NICE' : 'PRACTICE OVER'}</h2>
+    <div style="color:var(--muted);font-size:12px">Practice · no pay</div>
+    <p class="tut-done">Arena 1 pays ${coin(ARENAS[0].reward)}. Spend it in the garage.</p>
+    <table><tr><th>BOT</th><th>DMG</th><th>KO</th><th>HP</th></tr>${teamRows()}</table>
+    <div class="acts">
+      <button class="btn" data-act="leave">Garage</button>
+      <button class="btn acc" data-act="nextBrief" data-i="0">Arena 1</button>
+    </div></div>`;
+  $('#result').classList.remove('hidden');
+  play(win ? 'win' : 'loss');
+  tut.signal('result');
+}
+
 function leaveBattle() {
   cancelAnimationFrame(raf);
   B = null;
+  practice = false;
   $('#battle').classList.add('hidden');
   render();
 }
@@ -709,7 +748,7 @@ $('#arena').addEventListener('pointerdown', (e) => {
   }
   if (countT > 0) { countT = 0.01; return; } // tap skips the countdown
   if (best && best.team === 0) { selectBot(best); return; }
-  if (best) B.focus[0] = best !== B.focus[0] ? best : null;
+  if (best) { B.focus[0] = best !== B.focus[0] ? best : null; if (B.focus[0]) tut.signal('focus'); }
   else if (cmd && sel) giveOrder('hold', p.x, p.y);
   else B.focus[0] = null;
   $('#hint').style.opacity = 0;
@@ -742,18 +781,29 @@ function previewLoop(now) {
 }
 requestAnimationFrame(previewLoop);
 
-// ---------- intro ----------
-function showIntro() {
-  const sh = $('#sheet');
-  sh.innerHTML = `<div class="sheet-in intro"><header><b>Boltyard</b></header>
-    <p>Build bots. Win arena fights. Spend the credits. Repeat.</p>
-    <ol><li>Garage: tap a slot to fit, buy or upgrade parts.</li>
-    <li>Arenas: pick a fight. Bots battle on their own.</li>
-    <li>In battle, tap a foe to focus fire. Pause any time to order each bot to Push, Hold or fall Back; the enemy answers your orders.</li></ol>
-    <button class="btn acc" style="width:100%;padding:10px" data-act="introdone">Start</button></div>`;
-  sh.classList.remove('hidden');
-  sh.dataset.slot = '';
-}
+// ---------- how to play ----------
+const tut = createTutorial({
+  goGarage() { closeSheet(); if (B) leaveBattle(); S = C; tab = 'garage'; render(); window.scrollTo(0, 0); },
+  startPractice() { closeSheet(); startBattle(0, { practice: true }); },
+  pause(p) { setPaused(p); $('#hint').style.opacity = 0; $('#count').classList.add('hidden'); },
+  myBots: () => (B ? B.bots.filter((x) => x.team === 0 && x.alive).length : 0),
+  // screen box round the nearest live enemy, for the "tap a red bot" step
+  enemyRect() {
+    if (!B || !view) return null;
+    const foe = B.bots.find((x) => x.team === 1 && x.alive);
+    if (!foe) return null;
+    const r = $('#arena').getBoundingClientRect();
+    const x = r.left + view.ox + foe.x * view.scale, y = r.top + view.oy + foe.y * view.scale;
+    const rad = Math.max(26, (foe.st.r + 14) * view.scale);
+    return { left: x - rad, top: y - rad, width: rad * 2, height: rad * 2, right: x + rad, bottom: y + rad };
+  },
+  finished(done) {
+    C.intro = true;
+    if (done) C.tut = true;
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(C)); } catch (er) { /* */ }
+    if (B && paused && !B.over) setPaused(false); // skipped mid-fight: let the practice play out
+  },
+});
 
 // ---------- render + events ----------
 function render() {
@@ -796,19 +846,20 @@ document.addEventListener('click', (e) => {
     case 'nextBrief': leaveBattle(); tab = 'arenas'; render(); openBrief(+d.i); break;
     case 'sound': setSound(!soundOn()); el.classList.toggle('off', !soundOn()); break;
     case 'leave': leaveBattle(); break;
-    case 'quit': leaveBattle(); toast('Left the arena: no pay'); break;
+    case 'quit': if (tut.active) tut.stop(false); leaveBattle(); toast('Left the arena: no pay'); break;
     case 'speed': speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; el.textContent = speed + 'x'; break;
     case 'pause': setPaused(!paused); break;
     case 'sel': selectBot(+d.id < 0 ? null : B && B.bots[+d.id]); break;
     case 'order': giveOrder(d.o); break;
-    case 'introdone': C.intro = true; try { localStorage.setItem(SAVE_KEY, JSON.stringify(C)); } catch (er) { /* */ } closeSheet(); break;
+    case 'help': tut.start(); break;
     case 'reset':
       if (!resetArmed) { resetArmed = true; el.textContent = 'Tap again to wipe save'; setTimeout(() => { resetArmed = false; if (el.isConnected) el.textContent = 'Reset progress'; }, 3000); break; }
       C = fresh(); C.intro = true; S = C; save(); tab = 'garage'; resetArmed = false; render(); toast('Progress reset');
       break;
   }
+  tut.signal(d.act, d);
 });
-$('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet' && C.intro) closeSheet(); });
+$('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') { closeSheet(); tut.signal('close'); } });
 
 readHash();
 window.addEventListener('hashchange', () => { if (readHash()) { closeSheet(); render(); } });
@@ -818,20 +869,24 @@ $('#soundBtn').classList.toggle('off', !soundOn());
 // Android back button (installed app only): step back through the game instead of quitting it.
 const isOpen = (sel) => !$(sel).classList.contains('hidden');
 installBack(() => {
+  if (tut.active) { tut.stop(false); return true; }
   if (isOpen('#battle')) {
     if (isOpen('#result')) { leaveBattle(); return true; }
     if (!paused) { setPaused(true); toast('Paused. Back again leaves the fight (no pay)'); return true; }
     leaveBattle(); toast('Left the arena: no pay'); return true;
   }
-  if (isOpen('#sheet')) {
-    if (!C.intro) { C.intro = true; try { localStorage.setItem(SAVE_KEY, JSON.stringify(C)); } catch (er) { /* */ } }
-    closeSheet(); return true;
+  if (isOpen('#sheet')) { closeSheet(); return true;
   }
   if (tab === 'garage' && S === DU) { tab = 'duel'; render(); window.scrollTo(0, 0); return true; }
   if (tab !== 'garage') { S = C; tab = 'garage'; render(); window.scrollTo(0, 0); return true; }
   return false;
 }, () => toast('Press back again to exit'));
-if (!C.intro) showIntro();
+// New players get the tour straight away (Skip is on every step); everyone else gets the ? button.
+if (!C.intro && !incoming) tut.start();
+else if (!C.tut && !C.tutHint) {
+  C.tutHint = true;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(C)); } catch (er) { /* */ }
+  setTimeout(() => toast('New: tap ? for How to play'), 600); }
 if (oldSave) toast('New 20-arena campaign: progress reset');
 
 // Small hook so automated tests can read the game state. Not used by the game itself.
@@ -840,4 +895,4 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { /* no offline mode */ }));
 }
 
-window.__boltyard = { get state() { return S; }, get campaign() { return C; }, get duel() { return DU; }, get battle() { return B; }, get view() { return view; }, get sel() { return sel; } };
+window.__boltyard = { get state() { return S; }, get campaign() { return C; }, get duel() { return DU; }, get battle() { return B; }, get view() { return view; }, get sel() { return sel; }, get tut() { return tut; } };
