@@ -29,7 +29,7 @@ async function desktop(br) {
   p.on('pageerror', (e) => errs.push(e.message));
   p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
   await p.goto(URL);
-  await p.click('text=Start');
+  await p.click('[data-tut="skip"]');
   check((await credits(p)) === 250, 'desktop: starts with 250 credits');
   await shot(p, 'd1-garage');
 
@@ -107,7 +107,7 @@ async function phone(br) {
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
   await p.goto(URL);
-  await p.tap('text=Start');
+  await p.tap('[data-tut="skip"]');
   await shot(p, 'p1-garage');
   await p.tap('[data-slot=plate]');
   await p.tap('[data-act=buy][data-key=tin]');
@@ -162,7 +162,7 @@ async function duel(br) {
   const errs = [];
   p.on('pageerror', (e) => errs.push(e.message));
   await p.goto(URL);
-  await p.click('text=Start');
+  await p.click('[data-tut="skip"]');
   await p.click('[data-tab=duel]');
   await p.fill('#duelName', 'Tester <x>');
   const click = (sel) => p.click(sel);
@@ -183,7 +183,7 @@ async function duel(br) {
   const qerrs = [];
   q.on('pageerror', (e) => qerrs.push(e.message));
   await q.goto(link);
-  await q.tap('text=Start');
+  // a challenge link skips the How to play tour, so the challenge card shows straight away
   check(await q.isVisible('.dcard.in'), 'duel phone: link opens the challenge card');
   check((await q.textContent('.dcard.in b')).includes('Tester x'), 'duel phone: challenger name shown, unsafe characters removed');
   check(await q.isDisabled('[data-act=duelfight]'), 'duel phone: must build a team before fighting');

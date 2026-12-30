@@ -3,13 +3,13 @@
 // file requests itself, so here it keeps a copy of every game file on the phone.
 // Strategy "network first": when online, always fetch the newest file (so site updates show up
 // straight away) and refresh the stored copy; when offline or very slow, use the stored copy.
-const CACHE = 'boltyard-v1';
+const CACHE = 'boltyard-v2';
 const FILES = [
   './', 'index.html', 'privacy.html', 'manifest.webmanifest', 'favicon.svg',
   'css/style.css', 'fonts/chakra-petch-500.woff2', 'fonts/chakra-petch-700.woff2',
   'icons/icon-192.png', 'icons/icon-512.png',
   'js/main.js', 'js/data.js', 'js/arenas.js', 'js/bot.js', 'js/sim.js', 'js/render.js',
-  'js/duel.js', 'js/sfx.js', 'js/back.js',
+  'js/duel.js', 'js/sfx.js', 'js/back.js', 'js/tutorial.js',
 ];
 const TIMEOUT_MS = 4000;
 
