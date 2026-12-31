@@ -41,27 +41,32 @@ async function desktop(br) {
   await p.click('#sheet [data-act=fight]');
   await waitCount(p);
   check(await p.isVisible('#orders'), 'desktop: orders bar shows in campaign fights');
-  check((await p.locator('#who button').count()) === 4, 'desktop: All + one button per bot');
+  check((await p.locator('#who button').count()) === 1 && (await p.textContent('#who button')) === 'All', 'desktop: bar has only the All button (bots are picked by tapping them)');
   await p.click('#pauseBtn');
   const t0 = await bt(p, () => window.__boltyard.battle.t);
   await p.waitForTimeout(400);
   check((await bt(p, () => window.__boltyard.battle.t)) === t0 && await p.evaluate(() => document.querySelector('#battle').classList.contains('paused')), 'desktop: pause freezes the fight');
   // pick B2 and send it to a spot while paused
-  await p.click('#who [data-id="1"]');
-  check((await bt(p, () => window.__boltyard.sel && window.__boltyard.sel.id)) === 1, 'desktop: bot button selects that bot');
+  const pick = async (id) => { const q = await botPoint(p, id); await p.mouse.click(q.x, q.y); };
+  await pick(1);
+  check((await bt(p, () => window.__boltyard.sel && window.__boltyard.sel.id)) === 1, 'desktop: clicking my bot selects it');
+  check(!(await p.evaluate(() => document.querySelector('#who button').classList.contains('on'))), 'desktop: All is unlit while one bot is picked');
   const W = await bt(p, () => [window.__boltyard.battle.W, window.__boltyard.battle.H]);
   const spot = await toScreen(p, W[0] * 0.3, W[1] * 0.2);
   await p.mouse.click(spot.x, spot.y);
   const o1 = await bt(p, () => { const b = window.__boltyard.battle.bots[1]; return { o: b.order, hx: b.hx, hy: b.hy }; });
   check(o1.o === 'hold' && Math.abs(o1.hx - W[0] * 0.3) < 3 && Math.abs(o1.hy - W[1] * 0.2) < 3, 'desktop: clicking the floor sends the selected bot there (Hold)');
   // B1 pushes, B3 falls back
-  await p.click('#who [data-id="0"]');
+  await pick(0);
+  check((await bt(p, () => window.__boltyard.sel && window.__boltyard.sel.id)) === 0, 'desktop: clicking another bot switches to it');
   await p.click('#ords [data-o=push]');
-  await p.click('#who [data-id="2"]');
+  await pick(2);
   await p.click('#ords [data-o=back]');
   check((await bt(p, () => window.__boltyard.battle.bots.slice(0, 3).map((b) => b.order).join())) === 'push,hold,back', 'desktop: each bot keeps its own order');
   check((await p.textContent('#ords button.on')) === 'Back', 'desktop: order buttons show the selected bot\'s order');
   await shot(p, 'o1-paused-orders');
+  await pick(2);
+  check((await bt(p, () => window.__boltyard.sel)) === null, 'desktop: clicking the picked bot again goes back to All');
   await p.keyboard.press('Space');
   check((await p.textContent('#pauseBtn')) === 'II', 'desktop: Space resumes');
   // slow treads: give it up to 8 s of fight time to get there

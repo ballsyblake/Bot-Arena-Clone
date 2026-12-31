@@ -491,8 +491,8 @@ const ORDER_LABEL = { auto: 'Auto', push: 'Push', hold: 'Hold', back: 'Back' };
 function buildOrders() {
   if (!B) return;
   const mine = B.bots.filter((x) => x.team === 0);
-  $('#who').innerHTML = (mine.length > 1 ? '<button data-act="sel" data-id="-1">All</button>' : '')
-    + mine.map((x) => `<button data-act="sel" data-id="${x.id}" style="--c:${x.color}">${esc(x.name)}</button>`).join('');
+  // Bots are picked by tapping them in the arena; the bar only keeps All for the whole team.
+  $('#who').innerHTML = mine.length > 1 ? '<button data-act="sel" data-id="-1">All</button>' : '';
   refreshOrders();
 }
 function refreshOrders() {
@@ -527,6 +527,7 @@ function giveOrder(o, x, y) {
 }
 function selectBot(bot) {
   sel = bot && bot !== sel ? bot : null;
+  if (sel) tut.signal('pick');
   refreshOrders();
 }
 function setPaused(p) {
@@ -534,7 +535,7 @@ function setPaused(p) {
   $('#pauseBtn').textContent = p ? '>' : 'II';
   $('#battle').classList.toggle('paused', p);
   const hint = $('#hint');
-  if (p && arenaIdx >= 0) { hint.textContent = 'Paused · pick a bot, then an order or a spot'; hint.style.opacity = 1; }
+  if (p && arenaIdx >= 0) { hint.textContent = 'Paused · tap a bot, then an order or a spot'; hint.style.opacity = 1; }
   else if (!p) hint.style.opacity = 0;
   tut.signal('pause', p);
 }
@@ -743,7 +744,8 @@ $('#arena').addEventListener('pointerdown', (e) => {
   const cmd = arenaIdx >= 0;
   for (const bot of B.bots) {
     if (!bot.alive || (bot.team === 0 && !cmd)) continue;
-    const d = Math.hypot(bot.x - p.x, bot.y - p.y);
+    // own bots get a bigger, preferred tap area: picking them is the common tap now
+    const d = Math.hypot(bot.x - p.x, bot.y - p.y) - (bot.team === 0 ? 10 : 0);
     if (d < bot.st.r + 22 && d < bd) { bd = d; best = bot; }
   }
   if (countT > 0) { countT = 0.01; return; } // tap skips the countdown
@@ -787,10 +789,10 @@ const tut = createTutorial({
   startPractice() { closeSheet(); startBattle(0, { practice: true }); },
   pause(p) { setPaused(p); $('#hint').style.opacity = 0; $('#count').classList.add('hidden'); },
   myBots: () => (B ? B.bots.filter((x) => x.team === 0 && x.alive).length : 0),
-  // screen box round the nearest live enemy, for the "tap a red bot" step
-  enemyRect() {
+  // screen box round the first live bot of a team, for the "tap a red bot" and "tap your bot" steps
+  botRect(team) {
     if (!B || !view) return null;
-    const foe = B.bots.find((x) => x.team === 1 && x.alive);
+    const foe = B.bots.find((x) => x.team === team && x.alive);
     if (!foe) return null;
     const r = $('#arena').getBoundingClientRect();
     const x = r.left + view.ox + foe.x * view.scale, y = r.top + view.oy + foe.y * view.scale;

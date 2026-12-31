@@ -19,7 +19,7 @@ const STEPS = [
   { hidden: true, wait: 'fightStart' },
   { target: '.hud', text: 'Paused. Team health, clock, speed, pause.', enter: (c) => c.pause(true) },
   { target: 'enemy', allow: '#arena', text: 'Tap a red bot: your team focuses fire on it.', wait: 'focus' },
-  { target: '#who', text: 'Pick one bot here, or All.', skip: (c) => c.myBots() < 2 },
+  { target: 'mine', allow: '#arena', text: 'Tap one of your bots to pick it. All picks the whole team.', wait: 'pick', skip: (c) => c.myBots() < 2 },
   { target: '#ords', allow: '#orders', text: 'Push attacks. Hold stays put. Back retreats and repairs. Tap one.', wait: 'order' },
   { target: '#pauseBtn', text: 'Resume. Pause any time to change orders.', wait: 'pause', is: (d) => d === false },
   { hidden: true, wait: 'result' },
@@ -38,8 +38,8 @@ export function createTutorial(ctx) {
   const active = () => i >= 0;
 
   function targetRect(s) {
-    if (s.target === 'enemy') {
-      const r = ctx.enemyRect();
+    if (s.target === 'enemy' || s.target === 'mine') {
+      const r = ctx.botRect(s.target === 'enemy' ? 1 : 0);
       return r && { ...r, round: true };
     }
     for (const sel of [].concat(s.target)) {
@@ -52,7 +52,7 @@ export function createTutorial(ctx) {
   function show() {
     const s = step();
     const sel = [].concat(s.target || [])[0];
-    if (sel && sel !== 'enemy') {
+    if (sel && sel !== 'enemy' && sel !== 'mine') {
       const el = [].concat(s.target).map((q) => document.querySelector(q)).find(Boolean);
       if (el) el.scrollIntoView({ block: 'nearest' });
     }
@@ -158,7 +158,7 @@ export function createTutorial(ctx) {
     }
     if (s.hidden) return; // countdown and the free part of the fight: anything goes
     if (s.wait) {
-      const ok = [].concat(s.allow || [], s.target === 'enemy' ? [] : s.target || []).some((q) => t.closest && t.closest(q));
+      const ok = [].concat(s.allow || [], s.target === 'enemy' || s.target === 'mine' ? [] : s.target || []).some((q) => t.closest && t.closest(q));
       if (ok) return;
     }
     e.stopPropagation();
