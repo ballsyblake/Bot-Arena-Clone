@@ -29,7 +29,7 @@ python3 -m http.server 8123   # then visit http://localhost:8123/
   friend's browser checks every part and the budget, then runs the fight. They can send their team back.
 - **Battle**: bots fight on their own using the tactic you set (Rush, Range, Flank).
   Tap or click an enemy to make your whole team focus it. Speed 1x/2x/4x and pause in the top bar.
-- **Orders** (campaign only): pause any time, pick a bot (or All) in the bottom bar, then **Push**
+- **Orders** (campaign only): pause any time, tap one of your bots to pick it (tap it again, or All in the bottom bar, for the whole team), then **Push**
   (close in fast), **Hold** (stay put and dig in: 10% less damage taken), **Back** (retreat to your start
   line and repair up to 25% HP once out of fire) or **Auto** (its garage tactic). With a bot selected,
   tap the floor to send it there. Keys: Space pause, 1-3 pick a bot, 0 all, P/H/B/A orders.
